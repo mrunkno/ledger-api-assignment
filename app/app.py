@@ -1,3 +1,6 @@
+from urllib.parse import urlparse
+import ipaddress
+import socket
 import os
 import hashlib
 
@@ -36,16 +39,44 @@ def transactions():
 
 @app.route("/import", methods=["POST"])
 def import_config():
-    config = yaml.load(request.data)
+    config = yaml.safe_load(request.data)
     return jsonify(loaded=str(config))
 
 
 @app.route("/fetch")
 def fetch():
     url = request.args.get("url", "")
-    resp = requests.get(url, timeout=5)
-    return jsonify(status_code=resp.status_code, body=resp.text[:2048])
 
+    try:
+        parsed = urlparse(url)
+
+        if parsed.scheme != "https":
+            return jsonify(error="Only HTTPS URLs are allowed"), 400
+
+        hostname = parsed.hostname
+
+        if not hostname:
+            return jsonify(error="Invalid URL"), 400
+
+        ip = ipaddress.ip_address(socket.gethostbyname(hostname))
+
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+        ):
+            return jsonify(error="Access to internal addresses is not allowed"), 400
+
+        resp = requests.get(url, timeout=5)
+
+        return jsonify(
+            status_code=resp.status_code,
+            body=resp.text[:2048]
+        )
+
+    except Exception:
+        return jsonify(error="Invalid request"), 400
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
